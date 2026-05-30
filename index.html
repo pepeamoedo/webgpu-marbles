@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador Físico GPGPU - WebGPU Nativo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #0d0d0f;
+      --accent-color: #6366f1;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #080808; /* Visible brevemente mientras carga el skybox */
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      color: var(--text-main);
+    }
+
+    #webgpu-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+      background: transparent; /* Deja visible el fondo CSS detrás */
+    }
+
+    /* Premium Overlay UI */
+    .ui-overlay {
+      position: absolute;
+      top: 2rem;
+      left: 2rem;
+      z-index: 10;
+      pointer-events: none;
+      user-select: none;
+      backdrop-filter: blur(12px);
+      background: rgba(13, 13, 15, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 1.5rem;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .ui-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin: 0 0 0.25rem 0;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #fff 0%, #a5b4fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .ui-subtitle {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin: 0 0 1rem 0;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: #818cf8;
+      padding: 0.35rem 0.75rem;
+      border-radius: 9999px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      background-color: #818cf8;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #818cf8;
+      animation: pulse 2s infinite;
+    }
+
+    /* Fallback Screen for Unsupported Browsers */
+    .unsupported-screen {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-color);
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2rem;
+    }
+
+    .unsupported-card {
+      max-width: 480px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      padding: 2.5rem;
+      border-radius: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .error-icon {
+      font-size: 3rem;
+      margin-bottom: 1.5rem;
+      display: inline-block;
+      animation: wave 2.5s infinite;
+    }
+
+    .unsupported-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.75rem;
+      margin: 0 0 1rem 0;
+      color: #f43f5e;
+    }
+
+    .unsupported-desc {
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: var(--text-muted);
+      margin: 0 0 2rem 0;
+    }
+
+    .unsupported-btn {
+      display: inline-block;
+      background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+      color: white;
+      text-decoration: none;
+      padding: 0.8rem 1.8rem;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .unsupported-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.6);
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.95); opacity: 0.5; }
+      50% { transform: scale(1.15); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.5; }
+    }
+
+    @keyframes wave {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(15deg); }
+    }
+  </style>
+</head>
+<body>
+  <!-- WebGPU Canvas -->
+  <canvas id="webgpu-canvas"></canvas>
+
+  <!-- Interactive Premium Overlay UI -->
+  <div class="ui-overlay" id="dashboard">
+    <h1 class="ui-title">GPGPU Canicas</h1>
+    <p class="ui-subtitle">WebGPU Physical Simulator</p>
+    <div class="status-badge" id="gpu-badge">
+      <div class="status-dot" id="gpu-dot"></div>
+      <span id="gpu-status-text">Inicializando GPU...</span>
+    </div>
+  </div>
+
+  <!-- Fallback Dialog for Unsupported Browsers -->
+  <div class="unsupported-screen" id="unsupported-screen">
+    <div class="unsupported-card">
+      <span class="error-icon">⚠️</span>
+      <h2 class="unsupported-title">WebGPU No Soportado</h2>
+      <p class="unsupported-desc">
+        Tu navegador o hardware actual no parece soportar la API WebGPU. Asegúrate de estar usando una versión reciente de Chrome, Edge o Safari, y que la aceleración de hardware esté habilitada en la configuración.
+      </p>
+      <a href="https://caniuse.com/webgpu" target="_blank" class="unsupported-btn">Ver Compatibilidad</a>
+    </div>
+  </div>
+
+  <!-- Entry Script -->
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
